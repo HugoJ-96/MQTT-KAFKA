@@ -1,0 +1,128 @@
+services:
+  # ------------------------------------------------------------------
+  # MQTT
+  # ------------------------------------------------------------------
+  mqtt-broker:
+    image: eclipse-mosquitto:latest
+    container_name: mqtt-broker_Lab_IIoT 
+    ports:
+      - "1883:1883"
+    networks:
+      - iot
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf
+
+  # ------------------------------------------------------------------
+  # ZOOKEEPER Y KAFKA
+  # ------------------------------------------------------------------
+  zookeeper_Lab_IIoT:
+    image: confluentinc/cp-zookeeper:7.3.0
+    container_name: zookeeper_Lab_IIoT 
+    ports:
+      - "22181:2181"  
+    networks:
+      - iot
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+
+  kafka_Lab_IIoT:
+    image: confluentinc/cp-kafka:7.3.0
+    container_name: kafka_Lab_IIoT 
+    networks:
+      - iot
+    ports:
+      - "9093:9092" 
+    depends_on:
+      - zookeeper_Lab_IIoT
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: 'zookeeper_Lab_IIoT:2181'
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka_Lab_IIoT:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+
+  kafdrop_Lab_IIoT:
+      image: obsidiandynamics/kafdrop:latest
+      container_name: kafdrop_Lab_IIoT
+      ports:
+      - '9000:9000'
+      environment:
+       
+      - KAFKA_BROKERCONNECT=kafka_Lab_IIoT:9092
+      depends_on:
+      - kafka_Lab_IIoT
+      networks:
+      - iot
+
+  # INFLUXDB
+  influxdb1:
+    image: influxdb:2.4
+    container_name: influxdb1_Lab_IIoT 
+    ports:
+      - "8084:8083" 
+      - "8087:8086" 
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: ${DOCKER_INFLUXDB_INIT_MODE}
+      DOCKER_INFLUXDB_INIT_USERNAME: ${DOCKER_INFLUXDB_INIT_USERNAME}
+      DOCKER_INFLUXDB_INIT_PASSWORD: ${DOCKER_INFLUXDB_INIT_PASSWORD}
+      DOCKER_INFLUXDB_INIT_ORG: ${DOCKER_INFLUXDB_INIT_ORG}
+      DOCKER_INFLUXDB_INIT_BUCKET: ${DOCKER_INFLUXDB_INIT_BUCKET}
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${DOCKER_INFLUXDB_INIT_ADMIN_TOKEN}
+    networks:
+      - iot
+    volumes:
+      - ./data/influxdb1_Lab_IIoT/:/var/lib/influxdb2 # <--- CAMBIO
+
+  # ------------------------------------------------------------------
+  # TELEGRAF 
+  # ------------------------------------------------------------------
+  telegraf-bridge:
+    image: telegraf:latest
+    container_name: telegraf-bridge_Lab_IIoT 
+    depends_on:
+      - mqtt-broker
+      - kafka_Lab_IIoT
+    restart: unless-stopped
+    networks:
+      - iot
+    volumes:
+      - ./conf/telegraf/telegraf-bridge.conf:/etc/telegraf/telegraf.conf:ro
+
+  telegraf-consumer:
+    image: telegraf:latest
+    container_name: telegraf-consumer_Lab_IIoT 
+    environment:
+      influxdb_token: ${DOCKER_INFLUXDB_INIT_ADMIN_TOKEN}
+    depends_on:
+      - influxdb1
+      - kafka_Lab_IIoT
+    restart: unless-stopped
+    networks:
+      - iot
+    volumes:
+      - ./conf/telegraf/telegraf-consumer.conf:/etc/telegraf/telegraf.conf:ro
+  
+  # GRAFANA
+  grafana1:
+    image: grafana/grafana
+    container_name: grafana1_Lab_IIoT 
+    environment:
+      - GF_SECURITY_ADMIN_USERNAME=admin
+      - GF_SECURITY_ADMIN_PASSWORD=1234
+    ports:
+      - "4000:3000" # 
+    volumes:
+      - grafana-storage_Lab_IIoT:/var/lib/grafana:rw 
+    networks:
+      - iot
+    depends_on:
+      - influxdb1
+
+### NETWORKS
+networks:
+  iot:
+    name: iot_Lab_IIoT 
+
+volumes:
+  grafana-storage_Lab_IIoT: {} 
